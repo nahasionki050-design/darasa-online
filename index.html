@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Darasa Online – school teaching</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Nunito+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--board:#0f3d3e;--board2:#17595a;--chalk:#f4f7f2;--bg:#eef3f4;--card:#fff;--ink:#17262b;--mute:#5d6f75;--line:#d5e0e2;--gold:#f2b705;--ok:#1b7f4b;--bad:#b3261e;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1a1c;--card:#14272a;--ink:#e8f0ef;--mute:#9bb0b3;--line:#27444a;--board:#0a2b2c;--board2:#12494a;color-scheme:dark}}
+*{box-sizing:border-box}html,body{margin:0}
+body{font:16px/1.5 'Nunito Sans',system-ui,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:78px}
+h1,h2,h3{font-family:'Bricolage Grotesque',Georgia,sans-serif;margin:0 0 6px;line-height:1.15}
+.top{background:var(--board);color:var(--chalk);padding:14px 16px 20px;border-bottom:8px solid var(--gold)}
+.top h1{font-size:24px}.top small{opacity:.8}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.wrap{max-width:760px;margin:0 auto;padding:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 12px}
+label{display:block;font-weight:700;font-size:14px;margin:8px 0 3px}
+input,textarea,select{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:8px;padding:10px}
+textarea{min-height:90px}
+input:focus,textarea:focus,select:focus,button:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:10px 16px;background:var(--board);color:#fff;cursor:pointer}
+button.alt{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+button.gold{background:var(--gold);color:#222}
+button.sm{padding:6px 10px;font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1 1 140px}
+.mute{color:var(--mute);font-size:14px}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;background:var(--bg);border:1px solid var(--line);font-size:13px;font-weight:700}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--board);display:flex;z-index:5;padding-bottom:env(safe-area-inset-bottom,0)}
+.tabs button{flex:1;background:none;border-radius:0;padding:12px 2px;font-size:13px;color:#cfe3e1;border-top:4px solid transparent}
+.tabs button.on{color:#fff;border-top-color:var(--gold)}
+.code{font:700 20px 'Bricolage Grotesque',monospace;letter-spacing:3px;color:var(--gold)}
+.cls{cursor:pointer;border-left:8px solid var(--board2)}
+iframe{width:100%;height:420px;border:0;border-radius:10px;background:#000}
+.q{border-top:1px solid var(--line);padding:8px 0}.q label{font-weight:400;display:flex;gap:8px;align-items:center;margin:2px 0}.q input{width:auto}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script>
+/* Darasa Online – shared data via Firebase (Authentication + Realtime Database). Settings live in firebase-config.js */
+const CFG=window.DARASA_FIREBASE_CONFIG,configured=!!(CFG&&CFG.apiKey&&CFG.databaseURL&&!/PASTE/.test(CFG.apiKey+CFG.databaseURL));
+let auth,db;if(configured){firebase.initializeApp(CFG);auth=firebase.auth();db=firebase.database()}
+const S={me:null,cid:null,tab:'stream',live:false,raw:{},cids:[],ready:false,signing:false,mode:'in'};
+let refs=[],pending=false,role='student';
+const $=s=>document.querySelector(s),v=id=>(document.getElementById(id)||{}).value||'';
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>new Date().toISOString().slice(0,10),TS=()=>firebase.database.ServerValue.TIMESTAMP;
+const isT=()=>S.me&&S.me.role==='teacher',cls=()=>S.cid?build(S.cid):null;
+const mine=()=>S.cids.map(build).filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name));
+const link=u=>/^https?:\/\//i.test(u)?u:'https://'+u;
+function toast(m){alert(m)}
+function friendly(e){return(e&&(e.code==='PERMISSION_DENIED'||/permission_denied/i.test(e.message||'')))?'You do not have permission to do that.':((e&&e.message)||'Something went wrong. Check your internet and try again.')}
+async function run(fn){try{await fn()}catch(e){toast(friendly(e))}}
+function go(p){Object.assign(S,p);draw()}
+
+/* ---- live data: one listener per piece, then build() shapes it for the screens ---- */
+function detach(){refs.forEach(r=>r.off());refs=[];S.raw={};S.cids=[]}
+function listen(ref,fn){refs.push(ref);ref.on('value',s=>{fn(s.val());refresh()},e=>console.warn(ref.toString(),e.code))}
+function watch(){const ref=db.ref('userClasses/'+S.me.uid);refs.push(ref);
+ref.on('value',s=>{S.cids=Object.keys(s.val()||{});S.cids.forEach(id=>{if(!S.raw[id]){S.raw[id]={};attach(id)}});refresh()})}
+function attach(id){const T=isT(),u=S.me.uid,R=S.raw[id];
+listen(db.ref('classes/'+id),x=>R.cls=x);listen(db.ref('members/'+id),x=>R.members=x||{});listen(db.ref('classData/'+id),x=>R.cd=x||{});
+['subs','grades','results','att'].forEach(k=>listen(db.ref(k+'/'+id+(T?'':'/'+u)),x=>R[k]=T?(x||{}):{[u]:x||{}}))}
+function build(id){const R=S.raw[id];if(!R||!R.cls)return null;const cd=R.cd||{},M=R.members||{};
+const arr=o=>Object.entries(o||{}).map(([i,x])=>({...x,id:i})).sort((a,b)=>(a.t||0)-(b.t||0)),nm=u=>(M[u]&&M[u].name)||'Student';
+const work=arr(cd.work).map(w=>{const subs=[];Object.entries(R.subs||{}).forEach(([u,m])=>{const s=m&&m[w.id];if(s){const g=((R.grades||{})[u]||{})[w.id]||{};subs.push({uid:u,n:nm(u),text:s.text,score:g.score,fb:g.fb})}});return{...w,subs}});
+const quizzes=arr(cd.quizzes).map(z=>{const res=[];Object.entries(R.results||{}).forEach(([u,m])=>{const r=m&&m[z.id];if(r)res.push({uid:u,n:nm(u),s:r.s})});return{...z,qs:z.qs||[],res}});
+const att=[];Object.entries(R.att||{}).forEach(([u,m])=>Object.keys(m||{}).forEach(d=>att.push({n:nm(u),d})));
+return{...R.cls,id,members:Object.values(M).map(m=>m.name),stream:arr(cd.stream),lessons:arr(cd.lessons),work,quizzes,att,live:R.cls.live||{when:'',link:''}}}
+/* Do not redraw while someone is typing or inside the video room (it would erase their text or drop the call). */
+function typing(){const a=document.activeElement;return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&$('#app').contains(a)}
+function refresh(){if(S.live||typing()){pending=true;return}draw(true)}
+document.addEventListener('focusout',()=>setTimeout(()=>{if(pending&&!typing()&&!S.live)draw(true)},300));
+
+/* ---- accounts ---- */
+const AE={'auth/invalid-credential':'Wrong email or password.','auth/wrong-password':'Wrong email or password.','auth/user-not-found':'No account with that email. Create an account first.','auth/email-already-in-use':'That email already has an account. Sign in instead.','auth/weak-password':'Use a password with at least 6 characters.','auth/invalid-email':'Enter a valid email address.','auth/network-request-failed':'No internet connection. Try again.','auth/too-many-requests':'Too many attempts. Wait a few minutes and try again.'};
+const authErr=e=>AE[e.code]||friendly(e);
+function startSession(u,p){S.me={uid:u.uid,name:p.name,role:p.role,email:u.email};S.ready=true;watch();draw()}
+async function signIn(){try{await auth.signInWithEmailAndPassword(v('em').trim(),v('pw'))}catch(e){toast(authErr(e))}}
+async function signUp(){const name=v('nm').trim(),em=v('em').trim(),pw=v('pw'),tk=v('tk').trim();
+if(name.length<2)return toast('Enter your full name.');if(role==='teacher'&&!tk)return toast('Enter the teacher key given by your school.');
+S.signing=true;let cred;try{cred=await auth.createUserWithEmailAndPassword(em,pw)}catch(e){S.signing=false;return toast(authErr(e))}
+const p={name,role,email:em};if(role==='teacher')p.tkey=tk;
+try{await db.ref('users/'+cred.user.uid).set(p);S.signing=false;startSession(cred.user,p)}
+catch(e){S.signing=false;await cred.user.delete().catch(()=>{});toast(role==='teacher'?'That teacher key is not correct. Ask your school administrator.':friendly(e))}}
+async function resetPw(){const em=v('em').trim();if(!em)return toast('Type your email above first.');try{await auth.sendPasswordResetEmail(em);toast('Reset link sent. Check your email (and spam folder).')}catch(e){toast(authErr(e))}}
+function signOut(){detach();S.cid=null;auth.signOut()}
+if(configured)auth.onAuthStateChanged(async u=>{if(S.signing)return;detach();if(!u){S.me=null;S.ready=true;return draw()}
+try{const p=(await db.ref('users/'+u.uid).once('value')).val();if(!p){await auth.signOut();return}startSession(u,p)}catch(e){S.ready=true;draw();toast(friendly(e))}});
+
+function loginView(){const up=S.mode==='up';return `<div class="top"><h1>Darasa Online</h1><small>Teach and learn from anywhere</small></div><div class="wrap"><div class="card"><h2>${up?'Create your account':'Sign in'}</h2>
+${up?`<div class="row"><button class="${role=='teacher'?'':'alt'}" onclick="role='teacher';draw(true)">I am a teacher</button><button class="${role=='student'?'':'alt'}" onclick="role='student';draw(true)">I am a student</button></div><label>Full name</label><input id="nm" autocomplete="name" placeholder="e.g. Mary Wanjiku">`:''}
+<label>Email</label><input id="em" type="email" autocomplete="email"><label>Password</label><input id="pw" type="password" autocomplete="${up?'new-password':'current-password'}">
+${up&&role==='teacher'?`<label>Teacher key (from your school administrator)</label><input id="tk" type="password">`:''}
+<p><button class="gold" onclick="${up?'signUp()':'signIn()'}">${up?'Create account':'Sign in'}</button></p>
+<p class="mute">${up?'Already have an account?':'New here?'} <a href="#" onclick="S.mode='${up?'in':'up'}';draw(true);return false">${up?'Sign in':'Create an account'}</a>${up?'':' · <a href="#" onclick="resetPw();return false">Forgot password?</a>'}</p></div></div>`}
+function setupView(){return `<div class="top"><h1>Darasa Online</h1><small>One-time setup needed</small></div><div class="wrap"><div class="card"><h2>Connect your Firebase project</h2><p>Open <b>firebase-config.js</b>, paste your Firebase settings into it, and upload it next to index.html. Full steps are in <b>SETUP.md</b>.</p></div></div>`}
+
+/* ---- actions ---- */
+const P=p=>'classData/'+S.cid+'/'+p;
+function mk(){const name=v('cn').trim();if(!name)return toast('Enter a class name.');run(async()=>{const u=S.me.uid,id=db.ref('classes').push().key;let code,ok=false;
+for(let i=0;i<6&&!ok;i++){code=Array.from({length:5},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random()*32)]).join('');
+await db.ref('classes/'+id).set({name,subject:v('cs').trim(),code,teacher:u,teacherName:S.me.name,live:{when:'',link:''}});
+try{await db.ref('codes/'+code).set(id);ok=true}catch(e){}}
+if(!ok)throw new Error('Could not create a class code. Try again.');await db.ref('userClasses/'+u+'/'+id).set(true);openClass(id)})}
+function join(){const code=v('jc').trim().toUpperCase();if(code.length!==5)return toast('The class code has 5 letters or numbers.');run(async()=>{const id=(await db.ref('codes/'+code).once('value')).val();
+if(!id)return toast('No class found with that code. Check it and try again.');
+await db.ref('members/'+id+'/'+S.me.uid).set({name:S.me.name,code});await db.ref('userClasses/'+S.me.uid+'/'+id).set(true);openClass(id)})}
+function openClass(id){if(!S.raw[id]){S.raw[id]={};attach(id)}go({cid:id,tab:'stream',live:false})}
+function post(){const t=v('pt').trim();if(!t)return;run(()=>db.ref(P('stream')).push({uid:S.me.uid,by:S.me.name,t:TS(),text:t}))}
+function joinLive(){const c=cls();if(!isT())db.ref('att/'+c.id+'/'+S.me.uid+'/'+today()).set(true).catch(()=>{});go({live:true})}
+function setLive(){run(async()=>{await db.ref('classes/'+S.cid+'/live').set({when:v('lw'),link:v('ll').trim()});toast('Schedule saved.')})}
+function addLesson(){if(!v('lt').trim())return toast('Add a lesson title.');run(()=>db.ref(P('lessons')).push({t:TS(),title:v('lt').trim(),notes:v('ln'),url:v('lu').trim()}))}
+function del(k,id){if(confirm('Delete this?'))run(()=>db.ref(P(k+'/'+id)).remove())}
+function addWork(){if(!v('wt').trim())return toast('Add an assignment title.');run(()=>db.ref(P('work')).push({t:TS(),title:v('wt').trim(),info:v('wi'),due:v('wd'),max:Number(v('wm'))||100}))}
+function submitWork(id){const t=v('a'+id).trim();if(!t)return toast('Type your answer first.');run(async()=>{await db.ref('subs/'+S.cid+'/'+S.me.uid+'/'+id).set({n:S.me.name,text:t,at:TS()});toast('Submitted.')})}
+function grade(id,u){const w=cls().work.find(x=>x.id===id),sc=v('sc'+id+u);if(sc!==''&&(Number(sc)<0||Number(sc)>w.max))return toast('Score must be between 0 and '+w.max+'.');
+run(async()=>{await db.ref('grades/'+S.cid+'/'+u+'/'+id).set({score:sc===''?null:Number(sc),fb:v('fb'+id+u)});toast('Saved.')})}
+/* Questions: one per line as  Question? | option A | option B | option C | correct letter  */
+function addQuiz(){const qs=v('qq').split('\n').map(l=>l.split('|').map(x=>x.trim())).filter(p=>p.length>=4).map(p=>({q:p[0],o:p.slice(1,-1),a:'ABCDEFGH'.indexOf((p[p.length-1]||'').toUpperCase()[0])}));
+if(!v('qt').trim()||!qs.length||qs.some(q=>q.a<0||q.a>=q.o.length))return toast('Add a title and at least one question in the format shown. Check each correct letter matches an option.');
+run(()=>db.ref(P('quizzes')).push({t:TS(),title:v('qt').trim(),qs}))}
+function takeQuiz(id){const z=cls().quizzes.find(x=>x.id===id);let s=0;for(let i=0;i<z.qs.length;i++){const p=document.querySelector(`input[name="z${id}${i}"]:checked`);if(!p)return toast('Answer all questions before submitting.');if(Number(p.value)===z.qs[i].a)s++}
+run(()=>db.ref('results/'+S.cid+'/'+S.me.uid+'/'+id).set({s,at:TS()}))}
+function draw(keep){pending=false;const y=window.scrollY;$('#app').innerHTML=!configured?setupView():!S.ready?'<div class="wrap"><p class="mute">Loading…</p></div>':!S.me?loginView():S.cid?classView():homeView();window.scrollTo(0,keep?y:0)}
+/* ---------- home ---------- */
+function homeView(){const L=mine();return `<div class="top"><div class="bar"><div><h1>Hello, ${esc(S.me.name.split(' ')[0])}</h1><small>${isT()?'Teacher':'Student'}</small></div><button class="alt sm" style="color:#fff;border-color:#ffffff66" onclick="signOut()">Sign out</button></div></div><div class="wrap">
+${isT()?`<div class="card"><h2>Create a class</h2><div class="row"><input id="cn" placeholder="Class name, e.g. Grade 6 Maths"><input id="cs" placeholder="Subject"></div><p><button class="gold" onclick="mk()">Create class</button></p></div>`
+:`<div class="card"><h2>Join a class</h2><p class="mute">Ask your teacher for the 5-letter class code.</p><div class="row"><input id="jc" placeholder="Class code" maxlength="5" style="text-transform:uppercase"><button class="gold" onclick="join()">Join class</button></div></div>`}
+<h2>Your classes</h2>${L.map(c=>`<div class="card cls" onclick="go({cid:'${c.id}',tab:'stream',live:false})"><h3>${esc(c.name)}</h3><span class="pill">${esc(c.subject||'General')}</span> <span class="pill">${c.members.length} students</span></div>`).join('')||`<p class="mute">${isT()?'No classes yet. Create your first class above.':'You have not joined a class yet. Enter a class code above.'}</p>`}</div>`}
+/* ---------- class ---------- */
+const TABS=[['stream','Stream'],['live','Live'],['lessons','Lessons'],['work','Work'],['quiz','Quizzes']];
+function classView(){const c=cls();if(!c){if(!S.raw[S.cid]){S.cid=null;return homeView()}return `<div class="wrap"><p class="mute">Loading class…</p><button class="alt" onclick="go({cid:null})">Back</button></div>`}
+const body={stream,live,lessons,work,quiz}[S.tab](c);
+return `<div class="top"><button class="alt sm" style="color:#fff;border-color:#ffffff66" onclick="go({cid:null})">Back</button><h1 style="margin-top:8px">${esc(c.name)}</h1><small>${esc(c.subject)}${isT()?` · Class code <span class="code">${c.code}</span> · ${c.members.length} students`:` · Teacher: ${esc(c.teacherName)}`}</small></div>
+<div class="wrap">${body}</div><nav class="tabs">${TABS.map(t=>`<button class="${S.tab==t[0]?'on':''}" onclick="go({tab:'${t[0]}',live:false})">${t[1]}</button>`).join('')}</nav>`}
+const when=t=>new Date(t).toLocaleString([], {dateStyle:'medium',timeStyle:'short'});
+
+function stream(c){return `<div class="card"><label>${isT()?'Post an announcement':'Ask a question'}</label><textarea id="pt"></textarea><p><button onclick="post()">Post</button></p></div>`+
+(c.stream.slice().reverse().map(p=>`<div class="card"><b>${esc(p.by)}</b> <span class="mute">${when(p.t)}</span><p style="white-space:pre-wrap;margin:6px 0 0">${esc(p.text)}</p></div>`).join('')||'<p class="mute">Nothing posted yet.</p>')}
+function live(c){const room='darasa-'+c.code.toLowerCase()+'-'+c.id;const ext=c.live.link;const t=today();const att=c.att.filter(a=>a.d===t);
+return `<div class="card"><h2>Live class</h2>${c.live.when?`<p>Next lesson: <b>${esc(c.live.when)}</b></p>`:'<p class="mute">No lesson time set yet.</p>'}
+${S.live?`<iframe allow="camera; microphone; fullscreen; display-capture" src="https://meet.jit.si/${room}#config.prejoinPageEnabled=false&userInfo.displayName=%22${encodeURIComponent(S.me.name)}%22"></iframe><p><button class="alt" onclick="go({live:false})">Leave class</button></p>`
+:`<div class="row"><button class="gold" onclick="joinLive()">Join live class</button>${ext?`<a href="${esc(link(ext))}" target="_blank" rel="noopener"><button class="alt" style="width:100%">Open Zoom / Meet link</button></a>`:''}</div><p class="mute">Opens a free video room inside this page. Allow camera and microphone when asked.</p>`}</div>
+${isT()?`<div class="card"><h3>Schedule</h3><label>Lesson time</label><input id="lw" value="${esc(c.live.when)}" placeholder="e.g. Mon 8:00 am"><label>Zoom or Google Meet link (optional)</label><input id="ll" value="${esc(c.live.link)}"><p><button onclick="setLive()">Save schedule</button></p></div>
+<div class="card"><h3>Attendance today (${att.length}/${c.members.length})</h3>${c.members.map(m=>`<div>${att.find(a=>a.n===m)?'<span class="ok">Present</span>':'<span class="bad">Absent</span>'} – ${esc(m)}</div>`).join('')||'<p class="mute">No students yet.</p>'}</div>`:''}`}
+function lessons(c){return (isT()?`<div class="card"><h3>Add a lesson</h3><label>Title</label><input id="lt"><label>Notes</label><textarea id="ln"></textarea><label>Video or file link (YouTube, Google Drive)</label><input id="lu"><p><button onclick="addLesson()">Add lesson</button></p></div>`:'')+
+(c.lessons.slice().reverse().map(l=>`<div class="card"><h3>${esc(l.title)}</h3><p style="white-space:pre-wrap">${esc(l.notes)}</p>${l.url?`<a href="${esc(link(l.url))}" target="_blank" rel="noopener"><button class="alt sm">Open video or file</button></a>`:''}${isT()?` <button class="alt sm" onclick="del('lessons','${l.id}')">Delete</button>`:''}</div>`).join('')||'<p class="mute">No lessons yet.</p>')}
+function work(c){return (isT()?`<div class="card"><h3>New assignment</h3><label>Title</label><input id="wt"><label>Instructions</label><textarea id="wi"></textarea><div class="row"><div><label>Due date</label><input id="wd" type="date"></div><div><label>Marks out of</label><input id="wm" type="number" value="100"></div></div><p><button onclick="addWork()">Give assignment</button></p></div>`:'')+
+(c.work.slice().reverse().map(w=>{const mySub=w.subs.find(s=>s.uid===S.me.uid);return `<div class="card"><h3>${esc(w.title)}</h3><span class="pill">Due ${esc(w.due||'no date')}</span> <span class="pill">/${w.max}</span><p style="white-space:pre-wrap">${esc(w.info)}</p>`+
+(isT()?`<b>Submissions (${w.subs.length}/${c.members.length})</b>`+w.subs.map(s=>`<div class="q"><b>${esc(s.n)}</b><p style="white-space:pre-wrap;margin:2px 0">${esc(s.text)}</p><div class="row"><input id="sc${w.id}${s.uid}" type="number" placeholder="Score" value="${s.score??''}"><input id="fb${w.id}${s.uid}" placeholder="Feedback" value="${esc(s.fb||'')}"><button class="sm" onclick="grade('${w.id}','${s.uid}')">Save</button></div></div>`).join('')+` <button class="alt sm" onclick="del('work','${w.id}')">Delete</button>`
+:`${mySub&&mySub.score!=null&&mySub.score!==''?`<p class="ok"><b>Score: ${mySub.score}/${w.max}</b> ${esc(mySub.fb||'')}</p>`:mySub?'<p class="ok">Submitted. Waiting for marking.</p>':''}<textarea id="a${w.id}" placeholder="Type your answer or paste a link to your work">${esc(mySub?mySub.text:'')}</textarea><p><button onclick="submitWork('${w.id}')">${mySub?'Update submission':'Submit work'}</button></p>`)+`</div>`}).join('')||'<p class="mute">No assignments yet.</p>')}
+/* Questions: one per line as  Question? | option A | option B | option C | correct letter  */
+function quiz(c){return (isT()?`<div class="card"><h3>New quiz</h3><label>Title</label><input id="qt"><label>Questions – one per line</label><textarea id="qq" placeholder="2+2=? | 3 | 4 | 5 | B"></textarea><p class="mute">Format: Question | option A | option B | option C | correct letter</p><p><button onclick="addQuiz()">Create quiz</button></p></div>`:'')+
+(c.quizzes.slice().reverse().map(z=>{const r=z.res.find(x=>x.uid===S.me.uid);return `<div class="card"><h3>${esc(z.title)}</h3><span class="pill">${z.qs.length} questions</span>`+
+(isT()?`<p><b>Results</b></p>${z.res.map(x=>`<div>${esc(x.n)}: <b>${x.s}/${z.qs.length}</b></div>`).join('')||'<p class="mute">No attempts yet.</p>'} <button class="alt sm" onclick="del('quizzes','${z.id}')">Delete</button>`
+:r?`<p class="ok"><b>Your score: ${r.s}/${z.qs.length}</b></p>`:z.qs.map((q,i)=>`<div class="q"><b>${i+1}. ${esc(q.q)}</b>${q.o.map((o,j)=>`<label><input type="radio" name="z${z.id}${i}" value="${j}">${esc(o)}</label>`).join('')}</div>`).join('')+`<p><button onclick="takeQuiz('${z.id}')">Submit quiz</button></p>`)+`</div>`}).join('')||'<p class="mute">No quizzes yet.</p>')}
+
+draw();
+</script>
+</body>
+</html>
