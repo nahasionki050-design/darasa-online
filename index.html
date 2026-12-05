@@ -50,7 +50,7 @@ iframe{width:100%;height:420px;border:0;border-radius:10px;background:#000}
 const CFG=window.DARASA_FIREBASE_CONFIG,configured=!!(CFG&&CFG.apiKey&&CFG.databaseURL&&!/PASTE/.test(CFG.apiKey+CFG.databaseURL));
 let auth,db;if(configured){firebase.initializeApp(CFG);auth=firebase.auth();db=firebase.database()}
 const S={me:null,cid:null,tab:'stream',live:false,raw:{},cids:[],ready:false,signing:false,mode:'in'};
-let refs=[],pending=false,role='student';
+let refs=[],pending=false,role='';
 const $=s=>document.querySelector(s),v=id=>(document.getElementById(id)||{}).value||'';
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>new Date().toISOString().slice(0,10),TS=()=>firebase.database.ServerValue.TIMESTAMP;
@@ -86,7 +86,8 @@ const AE={'auth/invalid-credential':'Wrong email or password.','auth/wrong-passw
 const authErr=e=>AE[e.code]||friendly(e);
 function startSession(u,p){S.me={uid:u.uid,name:p.name,role:p.role,email:u.email};S.ready=true;watch();draw()}
 async function signIn(){try{await auth.signInWithEmailAndPassword(v('em').trim(),v('pw'))}catch(e){toast(authErr(e))}}
-async function signUp(){const name=v('nm').trim(),em=v('em').trim(),pw=v('pw'),tk=v('tk').trim();
+function setRole(r){const ids=['nm','em','pw','tk'],keep=ids.map(i=>v(i));role=r;draw(true);ids.forEach((i,k)=>{const e=document.getElementById(i);if(e)e.value=keep[k]})}
+async function signUp(){if(!role)return toast('First tap "I am a teacher" or "I am a student".');const name=v('nm').trim(),em=v('em').trim(),pw=v('pw'),tk=v('tk').trim();
 if(name.length<2)return toast('Enter your full name.');if(role==='teacher'&&!tk)return toast('Enter the teacher key given by your school.');
 S.signing=true;let cred;try{cred=await auth.createUserWithEmailAndPassword(em,pw)}catch(e){S.signing=false;return toast(authErr(e))}
 const p={name,role,email:em};if(role==='teacher')p.tkey=tk;
@@ -98,7 +99,7 @@ if(configured)auth.onAuthStateChanged(async u=>{if(S.signing)return;detach();if(
 try{const p=(await db.ref('users/'+u.uid).once('value')).val();if(!p){await auth.signOut();return}startSession(u,p)}catch(e){S.ready=true;draw();toast(friendly(e))}});
 
 function loginView(){const up=S.mode==='up';return `<div class="top"><h1>Darasa Online</h1><small>Teach and learn from anywhere</small></div><div class="wrap"><div class="card"><h2>${up?'Create your account':'Sign in'}</h2>
-${up?`<div class="row"><button class="${role=='teacher'?'':'alt'}" onclick="role='teacher';draw(true)">I am a teacher</button><button class="${role=='student'?'':'alt'}" onclick="role='student';draw(true)">I am a student</button></div><label>Full name</label><input id="nm" autocomplete="name" placeholder="e.g. Mary Wanjiku">`:''}
+${up?`<div class="row"><button class="${role=='teacher'?'':'alt'}" onclick="setRole('teacher')">${role=='teacher'?'✓ ':''}I am a teacher</button><button class="${role=='student'?'':'alt'}" onclick="setRole('student')">${role=='student'?'✓ ':''}I am a student</button></div><label>Full name</label><input id="nm" autocomplete="name" placeholder="e.g. Mary Wanjiku">`:''}
 <label>Email</label><input id="em" type="email" autocomplete="email"><label>Password</label><input id="pw" type="password" autocomplete="${up?'new-password':'current-password'}">
 ${up&&role==='teacher'?`<label>Teacher key (from your school administrator)</label><input id="tk" type="password">`:''}
 <p><button class="gold" onclick="${up?'signUp()':'signIn()'}">${up?'Create account':'Sign in'}</button></p>
