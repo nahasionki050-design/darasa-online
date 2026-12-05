@@ -29,9 +29,9 @@ button.sm{padding:6px 10px;font-size:14px}
 .mute{color:var(--mute);font-size:14px}
 .pill{display:inline-block;padding:2px 10px;border-radius:99px;background:var(--bg);border:1px solid var(--line);font-size:13px;font-weight:700}
 .ok{color:var(--ok)}.bad{color:var(--bad)}
-.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--board);display:flex;z-index:5;padding-bottom:env(safe-area-inset-bottom,0)}
-.tabs button{flex:1;background:none;border-radius:0;padding:12px 2px;font-size:13px;color:#cfe3e1;border-top:4px solid transparent}
-.tabs button.on{color:#fff;border-top-color:var(--gold)}
+.tabs{position:sticky;top:0;background:var(--board);display:flex;z-index:5;border-bottom:1px solid var(--board2)}
+.tabs button{flex:1;background:none;border-radius:0;padding:12px 2px;font-size:13px;color:#cfe3e1;border-bottom:4px solid transparent}
+.tabs button.on{color:#fff;border-bottom-color:var(--gold)}
 .code{font:700 20px 'Bricolage Grotesque',monospace;letter-spacing:3px;color:var(--gold)}
 .cls{cursor:pointer;border-left:8px solid var(--board2)}
 iframe{width:100%;height:420px;border:0;border-radius:10px;background:#000}
@@ -118,7 +118,7 @@ if(!id)return toast('No class found with that code. Check it and try again.');
 await db.ref('members/'+id+'/'+S.me.uid).set({name:S.me.name,code});await db.ref('userClasses/'+S.me.uid+'/'+id).set(true);openClass(id)})}
 function openClass(id){if(!S.raw[id]){S.raw[id]={};attach(id)}go({cid:id,tab:'stream',live:false})}
 function post(){const t=v('pt').trim();if(!t)return;run(()=>db.ref(P('stream')).push({uid:S.me.uid,by:S.me.name,t:TS(),text:t}))}
-function joinLive(){const c=cls();if(!isT())db.ref('att/'+c.id+'/'+S.me.uid+'/'+today()).set(true).catch(()=>{});go({live:true})}
+function markAtt(){const c=cls();if(c&&!isT())db.ref('att/'+c.id+'/'+S.me.uid+'/'+today()).set(true).catch(()=>{})}
 function setLive(){run(async()=>{await db.ref('classes/'+S.cid+'/live').set({when:v('lw'),link:v('ll').trim()});toast('Schedule saved.')})}
 function addLesson(){if(!v('lt').trim())return toast('Add a lesson title.');run(()=>db.ref(P('lessons')).push({t:TS(),title:v('lt').trim(),notes:v('ln'),url:v('lu').trim()}))}
 function del(k,id){if(confirm('Delete this?'))run(()=>db.ref(P(k+'/'+id)).remove())}
@@ -143,15 +143,14 @@ const TABS=[['stream','Stream'],['live','Live'],['lessons','Lessons'],['work','W
 function classView(){const c=cls();if(!c){if(!S.raw[S.cid]){S.cid=null;return homeView()}return `<div class="wrap"><p class="mute">Loading class…</p><button class="alt" onclick="go({cid:null})">Back</button></div>`}
 const body={stream,live,lessons,work,quiz}[S.tab](c);
 return `<div class="top"><button class="alt sm" style="color:#fff;border-color:#ffffff66" onclick="go({cid:null})">Back</button><h1 style="margin-top:8px">${esc(c.name)}</h1><small>${esc(c.subject)}${isT()?` · Class code <span class="code">${c.code}</span> · ${c.members.length} students`:` · Teacher: ${esc(c.teacherName)}`}</small></div>
-<div class="wrap">${body}</div><nav class="tabs">${TABS.map(t=>`<button class="${S.tab==t[0]?'on':''}" onclick="go({tab:'${t[0]}',live:false})">${t[1]}</button>`).join('')}</nav>`}
+<nav class="tabs">${TABS.map(t=>`<button class="${S.tab==t[0]?'on':''}" onclick="go({tab:'${t[0]}',live:false})">${t[1]}</button>`).join('')}</nav><div class="wrap">${body}</div>`}
 const when=t=>new Date(t).toLocaleString([], {dateStyle:'medium',timeStyle:'short'});
 
 function stream(c){return `<div class="card"><label>${isT()?'Post an announcement':'Ask a question'}</label><textarea id="pt"></textarea><p><button onclick="post()">Post</button></p></div>`+
 (c.stream.slice().reverse().map(p=>`<div class="card"><b>${esc(p.by)}</b> <span class="mute">${when(p.t)}</span><p style="white-space:pre-wrap;margin:6px 0 0">${esc(p.text)}</p></div>`).join('')||'<p class="mute">Nothing posted yet.</p>')}
 function live(c){const room='darasa-'+c.code.toLowerCase()+'-'+c.id;const ext=c.live.link;const t=today();const att=c.att.filter(a=>a.d===t);
 return `<div class="card"><h2>Live class</h2>${c.live.when?`<p>Next lesson: <b>${esc(c.live.when)}</b></p>`:'<p class="mute">No lesson time set yet.</p>'}
-${S.live?`<iframe allow="camera; microphone; fullscreen; display-capture" src="https://meet.jit.si/${room}#config.prejoinPageEnabled=false&userInfo.displayName=%22${encodeURIComponent(S.me.name)}%22"></iframe><p><button class="alt" onclick="go({live:false})">Leave class</button></p>`
-:`<div class="row"><button class="gold" onclick="joinLive()">Join live class</button>${ext?`<a href="${esc(link(ext))}" target="_blank" rel="noopener"><button class="alt" style="width:100%">Open Zoom / Meet link</button></a>`:''}</div><p class="mute">Opens a free video room inside this page. Allow camera and microphone when asked.</p>`}</div>
+<div class="row"><a href="https://meet.jit.si/${room}#userInfo.displayName=%22${encodeURIComponent(S.me.name)}%22" target="_blank" rel="noopener" onclick="markAtt()"><button class="gold" style="width:100%">${isT()?'Start live class':'Join live class'}</button></a>${ext?`<a href="${esc(link(ext))}" target="_blank" rel="noopener"><button class="alt" style="width:100%">Open Zoom / Meet link</button></a>`:''}</div><p class="mute">Opens the free video room in a new tab. Allow camera and microphone when asked. Students tap the same button to join you.</p></div>
 ${isT()?`<div class="card"><h3>Schedule</h3><label>Lesson time</label><input id="lw" value="${esc(c.live.when)}" placeholder="e.g. Mon 8:00 am"><label>Zoom or Google Meet link (optional)</label><input id="ll" value="${esc(c.live.link)}"><p><button onclick="setLive()">Save schedule</button></p></div>
 <div class="card"><h3>Attendance today (${att.length}/${c.members.length})</h3>${c.members.map(m=>`<div>${att.find(a=>a.n===m)?'<span class="ok">Present</span>':'<span class="bad">Absent</span>'} – ${esc(m)}</div>`).join('')||'<p class="mute">No students yet.</p>'}</div>`:''}`}
 function lessons(c){return (isT()?`<div class="card"><h3>Add a lesson</h3><label>Title</label><input id="lt"><label>Notes</label><textarea id="ln"></textarea><label>Video or file link (YouTube, Google Drive)</label><input id="lu"><p><button onclick="addLesson()">Add lesson</button></p></div>`:'')+
